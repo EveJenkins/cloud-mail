@@ -9,6 +9,7 @@ import { parseHTML } from 'linkedom';
 import { v4 as uuidv4 } from 'uuid';
 import domainUtils from '../utils/domain-uitls';
 import settingService from "./setting-service";
+import BizError from '../error/biz-error';
 
 const attService = {
 
@@ -50,6 +51,8 @@ const attService = {
 	async toImageUrlHtml(c, content) {
 
 		const { r2Domain } = await settingService.query(c);
+		const storageDomain = domainUtils.toOssDomain(r2Domain);
+		const storagePrefix = storageDomain ? storageDomain + '/' : null;
 
 		const { document } = parseHTML(content);
 
@@ -60,7 +63,12 @@ const attService = {
 		for (const img of images) {
 
 			//邮件正文base64图片转cid附件
-			const src = img.getAttribute('src');
+			const src = img.getAttribute('src')?.trim();
+			// A pasted CID/blob URL has no bytes attached to this message.
+			// Reject before calling the provider rather than sending broken logos.
+			if (/^(?:cid:|blob:|file:)/i.test(src || '')) {
+				throw new BizError('正文或签名图片缺少原始文件，请重新上传图片 / Re-upload the image in the message or signature; its inline attachment is missing', 400);
+			}
 			if (src && src.startsWith('data:image')) {
 				const file = fileUtils.base64ToFile(src);
 				const buff = await file.arrayBuffer();
@@ -82,15 +90,15 @@ const attService = {
 			}
 
 			//邮件正文站内图片转cid附件
-			if (src && (src.startsWith(domainUtils.toOssDomain(r2Domain)) || src.startsWith('attachments/'))) {
+			if (src && ((storagePrefix && src.startsWith(storagePrefix)) || src.startsWith('attachments/'))) {
 
 				const cid = uuidv4().replace(/-/g, '')
 				img.setAttribute('src', 'cid:' + cid);
 
 				const attData = {};
 
-				if (src.startsWith(domainUtils.toOssDomain(r2Domain))) {
-					attData.key = src.replace(domainUtils.toOssDomain(r2Domain) + '/','');
+				if (storagePrefix && src.startsWith(storagePrefix)) {
+					attData.key = src.slice(storagePrefix.length);
 				}
 
 				if (src.startsWith('attachments/')) {
@@ -125,7 +133,7 @@ const attService = {
 
 			const dbImage = dbImageList.find(dbImage => image.key === dbImage.key);
 			if (!dbImage) {
-				return;
+				throw new BizError('正文或签名图片已失效，请重新上传 / Message or signature image is unavailable; please re-upload it', 400);
 			}
 
 			image.size = dbImage.size;
@@ -135,7 +143,7 @@ const attService = {
 
 			const obj = await r2Service.getObj(c, image.key);
 			if (!obj) {
-				return;
+				throw new BizError('正文或签名图片文件不存在，请重新上传 / Message or signature image file is missing; please re-upload it', 400);
 			}
 
 			image.content = obj instanceof ArrayBuffer ? obj : await obj.arrayBuffer();

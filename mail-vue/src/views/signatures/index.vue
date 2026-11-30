@@ -28,7 +28,18 @@
           <div class="translation-head"><span>{{ zh ? '语言版本' : 'Language versions' }}</span><button type="button" @click="addTranslation"><Icon icon="solar:add-circle-linear" width="15" />{{ zh ? '添加语言' : 'Add language' }}</button></div>
           <div v-for="(translation, index) in form.translations" :key="translation.key" class="translation-row">
             <div class="translation-row-head"><el-select v-model="translation.language" filterable><el-option v-for="language in availableLanguages(index)" :key="language.value" :label="language.label" :value="language.value" /></el-select><button v-if="form.translations.length > 1" type="button" @click="form.translations.splice(index, 1)"><Icon icon="solar:trash-bin-trash-linear" width="16" /></button></div>
-            <el-input v-model="translation.content" type="textarea" :rows="7" maxlength="12000" show-word-limit :placeholder="signaturePlaceholder" />
+            <el-input v-model="translation.content" type="textarea" :rows="7" :placeholder="signaturePlaceholder" />
+            <div class="signature-image-tools">
+              <label v-for="image in signatureImageSlots(translation.content)" :key="image.index" class="image-upload">
+                <span>{{ zh ? '替换图片：' : 'Replace image: ' }}{{ image.label }}{{ image.needsUpload ? (zh ? '（需重新上传）' : ' (upload required)') : '' }}</span>
+                <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" @change="uploadSignatureImage(translation, image.index, $event)" />
+              </label>
+              <label class="image-upload">
+                <span>{{ zh ? '添加 Logo 图片' : 'Add logo image' }}</span>
+                <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" @change="uploadSignatureImage(translation, null, $event)" />
+              </label>
+              <small>{{ zh ? '支持 PNG、JPG、GIF、WebP，每张不超过 200 KB。图片随签名保存，发信时自动作为内嵌附件。' : 'PNG, JPG, GIF or WebP, up to 200 KB each. Images are saved with the signature and sent as inline attachments.' }}</small>
+            </div>
           </div>
         </div>
       </div>
@@ -43,7 +54,7 @@ import {Icon} from '@iconify/vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import {useWriterStore} from '@/store/writer.js'
 import {useSettingStore} from '@/store/setting.js'
-import {signatureContentHtml} from '@/utils/signature.js'
+import {signatureContentHtml, signatureImageSlots, setSignatureImage} from '@/utils/signature.js'
 
 defineOptions({name: 'signatures'})
 const writerStore = useWriterStore()
@@ -89,10 +100,38 @@ function makeDefault(signature) {
   writerStore.signatures = rows
   ElMessage({message: zh.value ? '已设为默认签名' : 'Default signature updated', type:'success', plain:true})
 }
+async function uploadSignatureImage(translation, index, event) {
+  const input = event.target
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type) || file.size > 200 * 1024) {
+    ElMessage({message: zh.value ? '请选择不超过 200 KB 的 PNG、JPG、GIF 或 WebP 图片' : 'Choose a PNG, JPG, GIF or WebP image up to 200 KB', type: 'warning', plain: true})
+    return
+  }
+  const original = translation.content
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file)
+    })
+    if (translation.content !== original) throw new Error('Signature changed while reading image')
+    translation.content = setSignatureImage(original, index, dataUrl)
+    ElMessage({message: zh.value ? '图片已加入，请保存签名' : 'Image added; save the signature to keep it', type: 'success', plain: true})
+  } catch {
+    ElMessage({message: zh.value ? '图片读取失败或签名已变化，请重试' : 'Unable to read image or signature changed; please try again', type: 'error', plain: true})
+  }
+}
 function saveSignature() {
   const name = form.name.trim()
   const rows = form.translations.map(row => ({language: row.language, content: row.content.trim()})).filter(row => row.content)
   if (!name || !rows.length) {ElMessage({message: zh.value ? '请填写签名名称和至少一个语言版本' : 'Enter a name and at least one language version', type:'warning', plain:true}); return}
+  if (rows.some(row => signatureImageSlots(row.content).some(image => image.needsUpload))) {
+    ElMessage({message: zh.value ? '签名含失效的附件图片，请使用“替换图片”重新上传后保存' : 'Replace the missing inline images before saving the signature', type: 'warning', plain: true})
+    return
+  }
   const item = {id: editingId.value || `signature-${Date.now()}`, name, translations: Object.fromEntries(rows.map(row => [row.language, row.content]))}
   const index = signatures.value.findIndex(row => row.id === editingId.value)
   if (index >= 0) writerStore.signatures.splice(index, 1, item); else writerStore.signatures.push(item)
@@ -126,6 +165,7 @@ function removeSignature(signature) {
 .card-actions { margin-left: auto; gap: 5px; }.card-actions button { width: 30px; height: 30px; display: grid; place-items: center; color: var(--text-2); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }.card-actions button:hover { color: var(--brand-600); background: var(--brand-soft); }.card-actions .danger:hover { color: var(--danger); }
 .signature-preview { min-height: 118px; padding: 14px; overflow: auto; color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); font-size: 12px; line-height: 1.7; word-break: break-word; }.signature-preview :deep(img) { max-width: 100%; height: auto; }.signature-preview :deep(table) { max-width: 100%; }
 .empty-state { min-height: 340px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-3); border: 1px dashed var(--border); border-radius: var(--r-lg); background: var(--surface); }.empty-state > span { width: 52px; height: 52px; display: grid; place-items: center; color: var(--brand-600); border-radius: var(--r-lg); background: var(--brand-soft); }.empty-state strong { margin-top: 14px; color: var(--text); }.empty-state p { margin: 5px 0 0; font-size: 12px; }.empty-state button { margin-top: 14px; padding: 8px 12px; color: #fff; border: 0; border-radius: 8px; background: var(--brand-600); cursor: pointer; }
+.signature-image-tools { display: grid; gap: 8px; }.image-upload { display: grid; gap: 4px; font-size: 12px; }.image-upload input { max-width: 100%; }.signature-image-tools small { color: var(--text-3); line-height: 1.5; }
 .signature-form { display: grid; gap: 15px; }.signature-form label > span { display: block; margin-bottom: 6px; color: var(--text-2); font-size: 12px; font-weight: 700; }.signature-form .el-select { width: 100%; }
 .translation-editor { display: grid; gap: 10px; }.translation-head, .translation-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }.translation-head > span { color: var(--text-2); font-size: 12px; font-weight: 700; }.translation-head button { padding: 5px 8px; display: inline-flex; align-items: center; gap: 4px; color: var(--brand-700); border: 0; border-radius: 7px; background: var(--brand-soft); font-size: 11px; cursor: pointer; }.translation-row { padding: 11px; display: grid; gap: 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }.translation-row-head .el-select { flex: 1; }.translation-row-head > button { width: 32px; height: 32px; display: grid; place-items: center; color: var(--danger); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
 @media (max-width: 760px) { .page-shell { padding: 14px; } .page-head { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; margin-left: 0; justify-content: center; } .signature-grid { grid-template-columns: 1fr; } }
