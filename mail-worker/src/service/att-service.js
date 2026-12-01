@@ -7,8 +7,6 @@ import fileUtils from '../utils/file-utils';
 import { attConst } from '../const/entity-const';
 import { parseHTML } from 'linkedom';
 import { v4 as uuidv4 } from 'uuid';
-import domainUtils from '../utils/domain-uitls';
-import settingService from "./setting-service";
 import BizError from '../error/biz-error';
 
 const attService = {
@@ -50,10 +48,6 @@ const attService = {
 
 	async toImageUrlHtml(c, content) {
 
-		const { r2Domain } = await settingService.query(c);
-		const storageDomain = domainUtils.toOssDomain(r2Domain);
-		const storagePrefix = storageDomain ? storageDomain + '/' : null;
-
 		const { document } = parseHTML(content);
 
 		const images = Array.from(document.querySelectorAll('img'));
@@ -89,17 +83,13 @@ const attService = {
 				imageDataList.push(attData);
 			}
 
-			//邮件正文站内图片转cid附件
-			if (src && ((storagePrefix && src.startsWith(storagePrefix)) || src.startsWith('attachments/'))) {
+			// Public image URLs (including R2) stay remote; only internal attachment keys need embedding.
+			if (src && src.startsWith('attachments/')) {
 
 				const cid = uuidv4().replace(/-/g, '')
 				img.setAttribute('src', 'cid:' + cid);
 
 				const attData = {};
-
-				if (storagePrefix && src.startsWith(storagePrefix)) {
-					attData.key = src.slice(storagePrefix.length);
-				}
 
 				if (src.startsWith('attachments/')) {
 					attData.key = src;

@@ -46,7 +46,7 @@ test('orphaned CID and local temporary references stop before sending', async ()
 test('stored images are embedded only when metadata and R2 bytes both exist', async () => {
   const rows = [{key: 'attachments/logo.png', filename: 'logo.png', mimeType: 'image/png', size: 3}];
   const api = service({rows});
-  for (const src of ['https://images.example.com/attachments/logo.png', 'attachments/logo.png']) {
+  for (const src of ['attachments/logo.png']) {
     const result = await api.toImageUrlHtml({}, `<img src="${src}">`);
     assert.equal(result.imageDataList[0].key, 'attachments/logo.png');
     assert.equal(result.imageDataList[0].content.byteLength, 3);
@@ -61,7 +61,14 @@ test('external hosts sharing the storage hostname prefix remain external', async
   assert.equal(result.imageDataList.length, 0);
   assert.equal(parseHTML(result.html).document.querySelector('img').getAttribute('src'), src);
 });
-test('storage domains with trailing slash still resolve the correct key', async () => {
-  const result = await service({domain: 'https://images.example.com/', rows: [{key: 'attachments/logo.png'}]}).toImageUrlHtml({}, '<img src="https://images.example.com/attachments/logo.png">');
-  assert.equal(result.imageDataList[0].key, 'attachments/logo.png');
+test('public R2 images do not require database records or storage bytes', async () => {
+  const api = service({object:null});
+  api.selectOneByKeys = async (c, keys) => { assert.deepEqual(keys, []); return []; };
+  for (const src of ['https://images.example.com/logo1.png', 'https://images.example.com/logo2.svg', 'https://images.example.com/attachments/logo.png?v=2']) {
+    const result = await api.toImageUrlHtml({}, `<img src="${src}" width="44">`);
+    assert.equal(result.imageDataList.length,0);
+    const image = parseHTML(result.html).document.querySelector('img');
+    assert.equal(image.getAttribute('src'),src);
+    assert.equal(image.getAttribute('width'),'44');
+  }
 });

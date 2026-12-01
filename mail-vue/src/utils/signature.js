@@ -70,26 +70,3 @@ export function signatureImageSlots(content) {
     needsUpload: /^(?:cid:|blob:|file:)/i.test((image.getAttribute('src') || '').trim())
   }))
 }
-
-// Keep image dimensions, table layout and the other language versions intact.
-export function setSignatureImage(content, index, dataUrl) {
-  if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(dataUrl)) {
-    throw new Error('Unsupported signature image')
-  }
-  const source = isHtmlSignature(content) ? String(content) : escapeText(content).replaceAll('\n', '<br>')
-  const documentNode = new DOMParser().parseFromString(source, 'text/html')
-  let image
-  if (index === null) {
-    image = documentNode.createElement('img')
-    image.setAttribute('alt', 'Logo')
-    image.setAttribute('style', 'max-width:100%;height:auto;')
-    documentNode.body.append(image)
-  } else {
-    image = documentNode.body.querySelectorAll('img')[index]
-    if (!image) throw new Error('Signature image no longer exists')
-  }
-  image.setAttribute('src', dataUrl)
-  image.removeAttribute('srcset')
-  image.removeAttribute('data-mce-src')
-  return documentNode.documentElement.outerHTML
-}
