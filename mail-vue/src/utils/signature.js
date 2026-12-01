@@ -60,3 +60,13 @@ export function signatureContentHtml(content) {
   wrapper.innerHTML = bodyContent
   return wrapper.outerHTML
 }
+
+export function signatureImageSlots(content) {
+  if (!isHtmlSignature(content)) return []
+  const documentNode = new DOMParser().parseFromString(String(content), 'text/html')
+  return Array.from(documentNode.body.querySelectorAll('img'), (image, index) => ({
+    index,
+    label: image.getAttribute('alt') || `Image ${index + 1}`,
+    needsUpload: /^(?:cid:|blob:|file:)/i.test((image.getAttribute('src') || '').trim())
+  }))
+}

@@ -97,8 +97,9 @@ function initEditor(initialContent = props.defValue) {
     selector: `#${props.editorId}`,
     statusbar: false,
     height: "100%",
-    //relative_urls: false,  //阻止 img标签域名和网站域名相同 自动把链接转换相对路径
-    //remove_script_host: false, // 阻止删除 URL 中的域名
+    // Email image/link URLs must remain absolute outside this webmail origin.
+    relative_urls: false,
+    remove_script_host: false,
     forced_root_block: 'div',
     skin: `${uiStore.dark ? 'oxide-dark' : 'oxide'}`,
     content_css: `/tinymce/css/index.css,${uiStore.dark ? 'dark' : 'default'}`,
